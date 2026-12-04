@@ -21,78 +21,57 @@ import Data.List
 -- .##.#
 -- Is one square
 --
--- Not every # is part of a square, so we probably
--- need to find matching vertical + diagonal #s for
--- every horizontal # + # combination we find.
--- Eg. at #...# we look for another # four space down
---     and then four spaces down + accross
+-- New approach:
+-- We're going to map each '#' to an array of distances to other '#'s
+-- then we'll filter by top-right corners (y distance is 0) that have
+-- matching bottom lefts (x/y inverted from top-right) and bottom
+-- rights (top right x and bottom left y), and that's our number of
+-- squares
 
--- We can try trimming to a target location and
--- identifying if all four corners are '#'
-isSquare :: [String] -> Bool
-isSquare []    = False
-isSquare grid
-    | length grid == 1        = False
-    | head (head grid) == '.' = False
-    | head (last grid) == '.' = False
-    | last (head grid) == '.' = False
-    | last (last grid) == '.' = False
-    | otherwise               = True
+-- The char with its grid index, so we can traverse as a flat list
+-- and keep the original grid position.
+type Indexed = (Char, Int, Int)
 
--- Trim a grid from the right-hand side
-trim_r :: Int -> [String] -> [String]
-trim_r 0 xxs = xxs
-trim_r _ []  = []
-trim_r n (x:xs) = (reverse $ drop n $ reverse x) : (trim_r n xs)
+-- The coords of one point relative to another
+type Distance = (Int, Int)
 
--- Trim a grid from the left-hand side
-trim_l :: Int -> [String] -> [String]
-trim_l 0 xxs = xxs
-trim_l _ []  = []
-trim_l n (x:xs) = drop n x : (trim_l n xs)
+-- Flatten and index each item in the grid
+toIndexed :: [String] -> [Indexed]
+toIndexed xss = concatMap insert $ zip [0..] (map (zip [0..]) xss)
+    where insert (y, xs) = map (\x -> (snd x, fst x, y)) xs
 
--- Trim a grid from the bottom
-trim_b :: Int -> [String] -> [String]
-trim_b 0 xxs = xxs
-trim_b _ []  = []
-trim_b n xxs = reverse $ drop n $ reverse xxs
+-- Distance between two indexed points
+getDistance :: Indexed -> Indexed -> Distance
+getDistance (_, xa, ya) (_, xb, yb) = (xb - xa, yb - ya)
 
--- Make an irregular grid square
-square :: [String] -> [String]
-square []  = []
-square [x] = [x]
-square y@(x:xs)
-    | (x_diff == 0) && (y_diff == 0) = y
-    | x_diff > 0 = square $ x : (trim_l x_diff xs)
-    | y_diff > 0 = trim_b y_diff y
-    | otherwise  = trim_r (abs y_diff) y
-    where x_diff = length (head xs) - length x
-          y_diff = length y - length x
+-- Convert an indexed grid to a set of relative distances
+toDistances :: [Indexed] -> [[Distance]]
+toDistances xs = map toDistance xs
+    where toDistance x = map (getDistance x) $ filter (\a -> a /= x) xs
 
--- Count subsquares in a square set
-countSubsquares :: [String] -> Int
-countSubsquares [ ] = 0
-countSubsquares [_] = 0
-countSubsquares xxs
-    | isSquare xxs = (countSubsquares $ trim_r 1 $ trim_b 1 xxs) + 1
-    | otherwise    = (countSubsquares $ trim_r 1 $ trim_b 1 xxs)
-    
+-- A point is square if:
+--  It is a top-right corner
+--  It has a sibling that's (y,x)
+--  It has a sibling that's (x,x)
+isSquare :: Distance -> [Distance] -> Bool
+isSquare (x,y) sibs
+    | y /= 0               = False
+    | x < 0                = False
+    | (y,x) `notElem` sibs = False
+    | (x,x) `notElem` sibs = False
+    | otherwise            = True
 
--- Count how many squares are in a grid
-countSquares :: [String] -> Int
-countSquares [ ] = 0
-countSquares [_] = 0
-countSquares y@(x:xs)
-    | length x < 2 = countSquares xs
-    | otherwise    = countSubsquares trimmed + countSquares (tail x : xs)
-    where trimmed = square y
-    
+squares :: [String] -> [Distance]
+squares xss = concat $ map subsquares distances
+    where isCorner (c, _, _) = c == '#'
+          distances = toDistances $ filter isCorner $ toIndexed xss
+          subsquares ds = filter (flip isSquare ds) ds
 
 parse :: String -> [String]
 parse input = lines input
 
 solve :: [String] -> Int
-solve = countSquares
+solve = length . squares
 
 main = do
     input <- getContents
